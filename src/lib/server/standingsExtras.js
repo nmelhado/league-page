@@ -15,7 +15,7 @@ export async function getGamesMissedByRoster() {
     const regularSeasonLength = Number(league.settings.playoff_week_start) - 1;
     const lastWeek = completedRegularWeeks(nflState, league, regularSeasonLength);
     const season = String(league.season);
-    const cacheKey = `${season}:${lastWeek}:ir-out`;
+    const cacheKey = `${season}:${lastWeek}:expected-points`;
     if (cache.data && cache.key === cacheKey && Date.now() - cache.at < CACHE_MS) {
         return cache.data;
     }
@@ -24,14 +24,24 @@ export async function getGamesMissedByRoster() {
         return {};
     }
 
-    const [matchups, injuries, rosterRows, gamesPlayed] = await Promise.all([
+    const [matchups, injuries, rosterRows, gamesPlayed, healthyProjections, priorPointsPerGame] = await Promise.all([
         fetchMatchups(lastWeek),
         fetchInjuries(season),
         fetchWeeklyRoster(season),
-        fetchGamesPlayed(season, lastWeek)
+        fetchGamesPlayed(season, lastWeek),
+        fetchHealthyProjections(season, league.scoring_settings),
+        fetchPriorPointsPerGame(Number(season) - 1, league.scoring_settings)
     ]);
 
-    const data = buildGamesMissed({ matchups, injuries, rosterRows, gamesPlayed, lastWeek });
+    const data = buildGamesMissed({
+        matchups,
+        injuries,
+        rosterRows,
+        gamesPlayed,
+        lastWeek,
+        healthyProjections,
+        priorPointsPerGame
+    });
     const missingNames = collectMissingNames(data);
     if (missingNames.size) {
         await fillNamesFromSleeper(data, missingNames);
@@ -111,7 +121,7 @@ async function fetchGamesPlayed(season, lastWeek) {
     return played;
 }
 
-function buildGamesMissed({ matchups, injuries, rosterRows, gamesPlayed, lastWeek }) {
+function buildGamesMissed({ matchups, injuries, rosterRows, gamesPlayed, lastWeek, healthyProjections, priorPointsPerGame }) {
     const sleeperByGsis = new Map();
     const metaBySleeper = new Map();
     const missedByGsis = new Map();
@@ -189,23 +199,111 @@ function buildGamesMissed({ matchups, injuries, rosterRows, gamesPlayed, lastWee
 
     const result = {};
     for (const [rosterId, players] of byRoster) {
-        const list = [...players.values()].map((player) => ({
-            id: player.id,
-            name: displayName(player),
-            pos: player.pos || '',
-            team: player.team || '',
-            games: player.irWeeks.length + player.outWeeks.length,
-            irWeeks: player.irWeeks.sort((a, b) => a - b),
-            outWeeks: player.outWeeks.sort((a, b) => a - b)
-        }));
+        const list = [...players.values()].map((player) => {
+            const games = player.irWeeks.length + player.outWeeks.length;
+            const expectation = expectedPointsForMisses(player.id, games, missedBySleeper, healthyProjections, priorPointsPerGame);
+            return {
+                id: player.id,
+                name: displayName(player),
+                pos: player.pos || '',
+                team: player.team || '',
+                games,
+                irWeeks: player.irWeeks.sort((a, b) => a - b),
+                outWeeks: player.outWeeks.sort((a, b) => a - b),
+                expectedPoints: expectation.points,
+                baselineSource: expectation.source
+            };
+        });
         const missed = list.filter((player) => player.games > 0);
-        missed.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name));
+        missed.sort((a, b) => b.games - a.games || b.expectedPoints - a.expectedPoints || a.name.localeCompare(b.name));
         result[rosterId] = {
             total: missed.reduce((sum, player) => sum + player.games, 0),
+            expectedPoints: round1(missed.reduce((sum, player) => sum + player.expectedPoints, 0)),
             players: missed
         };
     }
     return result;
+}
+
+function expectedPointsForMisses(playerId, games, missedBySleeper, healthyProjections, priorPointsPerGame) {
+    const missedWeeks = missedBySleeper.get(playerId);
+    const samples = (healthyProjections.get(playerId) || []).filter((sample) => !missedWeeks?.has(sample.week));
+    if (samples.length) {
+        const baseline = samples.reduce((sum, sample) => sum + sample.points, 0) / samples.length;
+        return { points: round1(baseline * games), source: 'projection' };
+    }
+    const prior = priorPointsPerGame.get(playerId) || 0;
+    return { points: round1(prior * games), source: prior ? 'prior' : 'none' };
+}
+
+function round1(value) {
+    return Math.round((value + Number.EPSILON) * 10) / 10;
+}
+
+function scoreStats(stats, scoring) {
+    let points = 0;
+    for (const stat in stats || {}) {
+        const value = stats[stat];
+        const multiplier = scoring?.[stat];
+        if (typeof value !== 'number' || !multiplier) continue;
+        points += value * multiplier;
+    }
+    return points;
+}
+
+const PROJECTION_POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB'];
+
+async function fetchHealthyProjections(season, scoring) {
+    const weeks = await Promise.all(Array.from({ length: 18 }, (_, index) => (
+        fetchJson(projectionUrl(season, index + 1)).catch((err) => {
+            console.error(err);
+            return [];
+        })
+    )));
+    const healthy = new Map();
+    weeks.forEach((players, index) => {
+        if (!Array.isArray(players)) return;
+        const week = index + 1;
+        for (const player of players) {
+            const points = scoreStats(player.stats, scoring);
+            if (points <= 0) continue;
+            const id = String(player.player_id);
+            if (!healthy.has(id)) healthy.set(id, []);
+            healthy.get(id).push({ week, points });
+        }
+    });
+    return healthy;
+}
+
+function projectionUrl(season, week) {
+    const positions = PROJECTION_POSITIONS.map((position) => `position[]=${position}`).join('&');
+    return `https://api.sleeper.app/projections/nfl/${season}/${week}?season_type=regular&${positions}`;
+}
+
+async function fetchPriorPointsPerGame(season, scoring) {
+    const weeks = await Promise.all(Array.from({ length: 18 }, (_, index) => (
+        fetchJson(`https://api.sleeper.app/v1/stats/nfl/regular/${season}/${index + 1}`).catch((err) => {
+            console.error(err);
+            return {};
+        })
+    )));
+    const totals = new Map();
+    for (const week of weeks) {
+        for (const [playerId, stats] of Object.entries(week || {})) {
+            if (!stats || typeof stats !== 'object') continue;
+            const played = Number(stats.gp) > 0 || Number(stats.gms_active) > 0;
+            if (!played) continue;
+            const current = totals.get(playerId) || { points: 0, games: 0 };
+            current.points += scoreStats(stats, scoring);
+            current.games += 1;
+            totals.set(playerId, current);
+        }
+    }
+    const pointsPerGame = new Map();
+    for (const [playerId, total] of totals) {
+        if (total.games > 0) pointsPerGame.set(playerId, total.points / total.games);
+    }
+    return pointsPerGame;
 }
 
 function teamPlayed(gamesPlayed, team, week) {
@@ -269,7 +367,7 @@ async function fillNamesFromSleeper(data, missingNames) {
             if (!player.pos && source.position) player.pos = source.position;
             if (!player.team && source.team) player.team = source.team;
         }
-        roster.players.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name));
+        roster.players.sort((a, b) => b.games - a.games || b.expectedPoints - a.expectedPoints || a.name.localeCompare(b.name));
     }
 }
 

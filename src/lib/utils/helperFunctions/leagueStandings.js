@@ -7,7 +7,7 @@ import { get } from 'svelte/store';
 import { standingsStore } from '$lib/stores';
 import { round } from './universalFunctions';
 
-const STANDINGS_VERSION = 3;
+const STANDINGS_VERSION = 4;
 
 const fantasyPoints = (whole, fraction) => round((whole ?? 0) + ((fraction ?? 0) / 100));
 
@@ -114,6 +114,7 @@ export const getLeagueStandings = async (fetcher = fetch) => {
     for (const rosterID in standings) {
         const missed = gamesMissedByRoster?.[rosterID];
         standings[rosterID].gamesMissed = gamesMissedByRoster ? (missed?.total ?? 0) : null;
+        standings[rosterID].gamesMissedExpected = gamesMissedByRoster ? (missed?.expectedPoints ?? 0) : null;
         standings[rosterID].gamesMissedPlayers = missed?.players ?? [];
     }
 
