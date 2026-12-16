@@ -10,6 +10,8 @@
 		position: relative;
 		z-index: 1;
 		text-align: center;
+		max-width: 100%;
+		min-width: 0;
 	}
 </style>
 

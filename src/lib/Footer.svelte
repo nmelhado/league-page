@@ -46,6 +46,7 @@
 	footer {
 		background: linear-gradient(180deg, transparent, rgba(12, 18, 16, 0.9)), var(--field);
 		width: 100%;
+		box-sizing: border-box;
 		display: block;
 		position: absolute;
 		bottom: 0;

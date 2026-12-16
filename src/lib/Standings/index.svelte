@@ -1,7 +1,7 @@
 <script>
     import { leagueName, round } from '$lib/utils/helper';
     import { getTeamFromTeamManagers, getRosterIDFromManagerID, getTeamFromTeamManagersAndManagerID } from '$lib/utils/helperFunctions/universalFunctions';
-    import { getLeagueRecords, getLeagueTransactions, loadPlayers } from '$lib/utils/helper';
+    import { getLeagueData, getLeagueRecords, getLeagueTransactions, loadPlayers } from '$lib/utils/helper';
     import DataTable, { Head, Body, Row, Cell } from '@smui/data-table';
     import LinearProgress from '@smui/linear-progress';
     import { onMount } from 'svelte';
@@ -16,6 +16,7 @@
     // Edit this to match your leagues settings
     const sortOrder = ["maxFpts", "fptsAgainst", "fpts", "ties", "wins"];
     let columnOrder = [
+        { name: "Status", field: "clinchOrder", title: "Clinched first overall, a bye, a playoff spot, the worst record, or eliminated" },
         { name: "Wins", field: "wins" },
         { name: "Ties", field: "ties" },
         { name: "Loses", field: "losses" },
@@ -99,6 +100,12 @@
         applySort();
         standings.forEach((standing, index) => {
             standing.rank = index + 1;
+        });
+        const league = await getLeagueData();
+        assignClinch(standings, {
+            playoffTeams: Number(league?.settings?.playoff_teams) || 6,
+            seasonLength: Number(league?.settings?.playoff_week_start) - 1,
+            seasonOver: league?.status === 'post_season' || league?.status === 'complete'
         });
         loading = false;
     })
@@ -224,9 +231,68 @@
             sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
         } else {
             sortField = field;
-            sortDirection = field === 'team' || field === 'rank' ? 'asc' : 'desc';
+            sortDirection = field === 'team' || field === 'rank' || field === 'clinchOrder' ? 'asc' : 'desc';
         }
         applySort();
+    }
+
+    function byeSpots(playoffTeams) {
+        let bracketSize = 1;
+        while (bracketSize < playoffTeams) bracketSize *= 2;
+        return bracketSize - playoffTeams;
+    }
+
+    function gamesLeft(standing, seasonLength, seasonOver) {
+        if (seasonOver || !Number.isFinite(seasonLength)) return 0;
+        const played = (standing.wins || 0) + (standing.losses || 0) + (standing.ties || 0);
+        return Math.max(0, seasonLength - played);
+    }
+
+    function assignClinch(rows, { playoffTeams, seasonLength, seasonOver }) {
+        const byes = byeSpots(playoffTeams);
+        const labels = {
+            first: 'Clinched 1st',
+            bye: 'Clinched bye',
+            playoff: 'Playoffs',
+            worst: 'Worst record',
+            eliminated: 'Eliminated'
+        };
+        const titles = {
+            first: 'Clinched first overall',
+            bye: 'Clinched a first-round bye',
+            playoff: 'Clinched a playoff spot',
+            worst: 'Clinched the worst record',
+            eliminated: 'Eliminated from the playoffs'
+        };
+        const order = { first: 1, bye: 2, playoff: 3, eliminated: 4, worst: 5 };
+
+        for (const team of rows) {
+            const remaining = gamesLeft(team, seasonLength, seasonOver);
+            const others = rows.filter((other) => other !== team);
+            let status = null;
+
+            if (remaining === 0) {
+                if (team.rank === 1) status = 'first';
+                else if (byes > 0 && team.rank <= byes) status = 'bye';
+                else if (team.rank <= playoffTeams) status = 'playoff';
+                else if (team.rank === rows.length) status = 'worst';
+                else status = 'eliminated';
+            } else {
+                const maxWins = team.wins + remaining;
+                const canFinishAhead = others.filter((other) => other.wins + gamesLeft(other, seasonLength, false) >= team.wins).length;
+                const lockedAhead = others.filter((other) => other.wins > maxWins).length;
+                if (canFinishAhead === 0) status = 'first';
+                else if (byes > 0 && canFinishAhead < byes) status = 'bye';
+                else if (canFinishAhead < playoffTeams) status = 'playoff';
+                else if (lockedAhead === others.length) status = 'worst';
+                else if (lockedAhead >= playoffTeams) status = 'eliminated';
+            }
+
+            team.clinch = status;
+            team.clinchLabel = status ? labels[status] : '';
+            team.clinchTitle = status ? titles[status] : '';
+            team.clinchOrder = status ? order[status] : 3.5;
+        }
     }
 
     function rosterTransactions(rosterID) {
@@ -289,35 +355,63 @@
     }
 
     .standingsTable {
-        max-width: min(1280px, 100%);
-        overflow-x: auto;
+        width: min(1120px, 100%);
+        max-width: 100%;
+        box-sizing: border-box;
         margin: 0.5em auto 5em;
         padding: 0 1rem;
+    }
+
+    :global(.standingsTable .mdc-data-table__table-container) {
+        overflow-x: auto;
+        max-width: 100%;
         scrollbar-width: thin;
         scrollbar-color: var(--copper) var(--field);
     }
 
-    .standingsTable::-webkit-scrollbar {
+    :global(.standingsTable .mdc-data-table__table-container::-webkit-scrollbar) {
         height: 10px;
         width: 10px;
     }
 
-    .standingsTable::-webkit-scrollbar-track {
+    :global(.standingsTable .mdc-data-table__table-container::-webkit-scrollbar-track) {
         background: var(--field);
         border-radius: 999px;
     }
 
-    .standingsTable::-webkit-scrollbar-thumb {
+    :global(.standingsTable .mdc-data-table__table-container::-webkit-scrollbar-thumb) {
         background: var(--copper);
         border: 2px solid var(--field);
         border-radius: 999px;
     }
 
-    .standingsTable::-webkit-scrollbar-thumb:hover {
+    :global(.standingsTable .mdc-data-table__table-container::-webkit-scrollbar-thumb:hover) {
         background: var(--copper-bright);
     }
 
+    :global(.standingsTable .mdc-data-table__table) {
+        width: 100%;
+        min-width: 0;
+        table-layout: fixed;
+        white-space: normal;
+    }
+
+    :global(.standingsTable .rankCol) {
+        width: 3.4rem;
+    }
+
+    :global(.standingsTable .teamCol) {
+        width: 9rem;
+    }
+
+    :global(.standingsTable .statusCol) {
+        width: 6.9rem;
+    }
+
     :global(.standingsTable .mdc-data-table) {
+	    display: block;
+	    width: 100%;
+	    max-width: 100%;
 	    background-color: var(--panel) !important;
         border: 1px solid rgba(232, 228, 217, 0.08) !important;
     }    
@@ -327,21 +421,27 @@
         text-align: center;
         color: var(--copper) !important;
         font-family: var(--font-display) !important;
-        letter-spacing: 0.04em !important;
+        letter-spacing: 0.03em !important;
         text-transform: uppercase !important;
-        font-size: 0.75rem !important;
+        font-size: 0.7rem !important;
+        padding: 8px 4px !important;
+        white-space: normal !important;
     }
 
     :global(.standingsTable .mdc-data-table__cell) {
         text-align: center;
         color: var(--chalk) !important;
+        padding: 8px 4px !important;
+        white-space: normal !important;
     }
 
     .sortButton {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 0.28rem;
+        gap: 0.2rem;
+        width: 100%;
+        min-width: 0;
         max-width: 100%;
         background: none;
         border: 0;
@@ -358,6 +458,7 @@
     }
 
     .sortLabel {
+        min-width: 0;
         white-space: normal;
         line-height: 1.2;
     }
@@ -376,7 +477,7 @@
 			<Head>
 				<Row>
 					{#if !isAllTime}
-						<Cell class="center">
+						<Cell class="center rankCol">
 							<button
 								type="button"
 								class="sortButton"
@@ -390,7 +491,7 @@
 							</button>
 						</Cell>
 					{/if}
-					<Cell class="center">
+					<Cell class="center teamCol">
 						<button
 							type="button"
 							class="sortButton"
@@ -404,7 +505,7 @@
 						</button>
 					</Cell>
 					{#each columnOrder as column}
-						<Cell class="center wrappable">
+						<Cell class="center wrappable {column.field === 'clinchOrder' ? 'statusCol' : ''}">
 							<button
 								type="button"
 								class="sortButton"

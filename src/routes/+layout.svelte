@@ -17,6 +17,8 @@
 
 	.content {
 		flex: 1 0 auto;
+		min-width: 0;
+		width: 100%;
 	}
 
 	:global(html),

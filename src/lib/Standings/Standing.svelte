@@ -23,9 +23,11 @@
 	.teamAvatar {
 		vertical-align: middle;
 		border-radius: 50%;
-		height: 40px;
-        margin-top: 5px;
-		margin-right: 15px;
+		height: 32px;
+		width: 32px;
+		object-fit: cover;
+        margin-top: 2px;
+		margin-right: 8px;
 		border: 0.25px solid #777;
 	}
 
@@ -59,13 +61,43 @@
     .detailButton:focus-visible {
         color: var(--chalk);
     }
+
+    .clinch {
+        display: inline-block;
+        padding: 0.12rem 0.45rem;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        letter-spacing: 0.02em;
+        line-height: 1.3;
+        white-space: nowrap;
+    }
+
+    .clinch.first,
+    .clinch.bye {
+        color: #0c1210;
+        background: var(--copper-bright, var(--copper));
+    }
+
+    .clinch.playoff {
+        color: var(--chalk);
+        border: 1px solid var(--sage, #8a9a7b);
+    }
+
+    .clinch.eliminated {
+        color: #e7a2a2;
+    }
+
+    .clinch.worst {
+        color: var(--mist, #a8b5a8);
+        border: 1px solid rgba(168, 181, 168, 0.45);
+    }
 </style>
 
 <Row class="contrastRow">
     {#if standing.rank != null}
-        <Cell class="center rank">{standing.rank}</Cell>
+        <Cell class="center rank rankCol">{standing.rank}</Cell>
     {/if}
-    <Cell class="">
+    <Cell class="teamCol">
         <div class="clickable team" onclick={() => gotoManager({leagueTeamManagers, rosterID: standing.rosterID})}>
             <img alt="team avatar" class="teamAvatar clickable" src="{team.avatar}" />
             <div>
@@ -97,6 +129,12 @@
                 >
                     {standing.transactions}
                 </button>
+            {:else if column.field === 'clinchOrder'}
+                {#if standing.clinchLabel}
+                    <span class="clinch {standing.clinch}" title={standing.clinchTitle}>{standing.clinchLabel}</span>
+                {:else}
+                    —
+                {/if}
             {:else if pointFields.includes(column.field)}
                 {formatPoints(standing[column.field])}
             {:else}
