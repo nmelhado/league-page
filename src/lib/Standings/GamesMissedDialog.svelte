@@ -45,6 +45,13 @@
     }
 
     $: players = (standing?.gamesMissedPlayers ?? []).filter((player) => player.games > 0);
+    $: expectedTotal = standing?.gamesMissedExpected ?? players.reduce((sum, player) => sum + (Number(player.expectedPoints) || 0), 0);
+
+    function formatExpected(value) {
+        const num = Number(value);
+        if (!Number.isFinite(num)) return '—';
+        return num.toFixed(1);
+    }
 </script>
 
 <dialog
@@ -58,8 +65,10 @@
         <div>
             <h2 id="games-missed-title">{team?.name ?? 'Team'} games missed</h2>
             <p>
-                {standing?.gamesMissed ?? 0} regular-season games.
-                Bye weeks are not counted. IR and Out weeks are listed separately.
+                {standing?.gamesMissed ?? 0} regular-season games, {formatExpected(expectedTotal)} expected points.
+                Each miss uses the player’s average projection from weeks they were expected to play.
+                Players with no healthy projection use last season’s points per game.
+                Bye weeks are not counted.
             </p>
         </div>
         <button type="button" class="closeButton" onclick={onClose}>Close</button>
@@ -74,6 +83,7 @@
                         <th>Pos</th>
                         <th>NFL</th>
                         <th>Games</th>
+                        <th title="Expected fantasy points missed, using this league's scoring">Expected</th>
                         <th class="weeks ir">IR</th>
                         <th class="weeks out">Out</th>
                     </tr>
@@ -85,6 +95,7 @@
                             <td>{player.pos}</td>
                             <td>{player.team}</td>
                             <td>{player.games}</td>
+                            <td title={player.baselineSource === 'prior' ? 'Based on last season points per game' : 'Based on this season projections from weeks they were expected to play'}>{formatExpected(player.expectedPoints)}</td>
                             <td class="weeks ir">{formatWeeks(player.irWeeks)}</td>
                             <td class="weeks out">{formatWeeks(player.outWeeks)}</td>
                         </tr>
