@@ -7,9 +7,15 @@ import { get } from 'svelte/store';
 import { standingsStore } from '$lib/stores';
 import { round } from './universalFunctions';
 
-export const getLeagueStandings = async () => {
-    if (get(standingsStore).standingsInfo) {
-        return get(standingsStore);
+const STANDINGS_VERSION = 3;
+
+const fantasyPoints = (whole, fraction) => round((whole ?? 0) + ((fraction ?? 0) / 100));
+
+export const getLeagueStandings = async (fetcher = fetch) => {
+    const cached = get(standingsStore);
+    const cachedSample = cached.standingsInfo && Object.values(cached.standingsInfo)[0];
+    if (cached.version === STANDINGS_VERSION && cachedSample && Object.prototype.hasOwnProperty.call(cachedSample, 'gamesMissed')) {
+        return cached;
     }
 
     const [nflState, leagueData, rostersData] = await waitForAll(
@@ -31,15 +37,17 @@ export const getLeagueStandings = async () => {
     let standings = {};
     for (const rosterID in rosters) {
         const roster = rosters[rosterID];
+        const fpts = fantasyPoints(roster.settings.fpts, roster.settings.fpts_decimal);
+        const fptsAgainst = fantasyPoints(roster.settings.fpts_against, roster.settings.fpts_against_decimal);
         standings[rosterID] = {
             rosterID,
             wins: roster.settings.wins ?? 0,
             losses: roster.settings.losses ?? 0,
             ties: roster.settings.ties ?? 0,
-            fpts: round(roster.settings.fpts ?? 0 + (roster.settings.fpts_decimal ?? 0 / 100)),
-            fptsAgainst: round(roster.settings.fpts_against ?? 0 + (roster.settings.fpts_against_decimal ?? 0 / 100)),
-            maxFpts: round(roster.settings.ppts ?? 0 + (roster.settings.ppts_decimal ?? 0 / 100)),
-            ptsDiff: round(round(roster.settings.fpts ?? 0 + (roster.settings.fpts_decimal ?? 0 / 100)) - round(roster.settings.fpts_against ?? 0 + (roster.settings.fpts_against_decimal ?? 0 / 100))),
+            fpts,
+            fptsAgainst,
+            maxFpts: fantasyPoints(roster.settings.ppts, roster.settings.ppts_decimal),
+            ptsDiff: round(fpts - fptsAgainst),
             streak: roster.metadata?.streak || 0,
         }
     }
@@ -48,6 +56,7 @@ export const getLeagueStandings = async () => {
         for (const rosterID in rosters) {
             standings[rosterID].fpts = 0
             standings[rosterID].fptsAgainst = 0
+            standings[rosterID].ptsDiff = 0
         }
     }
 
@@ -89,9 +98,29 @@ export const getLeagueStandings = async () => {
         }
     }
 
+    let gamesMissedByRoster = null;
+    try {
+        const gamesRes = await fetcher('/api/standingsExtras');
+        if (gamesRes.ok) {
+            const extras = await gamesRes.json();
+            gamesMissedByRoster = extras.gamesMissed;
+        } else {
+            console.error('games missed request failed', gamesRes.status);
+        }
+    } catch (err) {
+        console.error(err);
+    }
+
+    for (const rosterID in standings) {
+        const missed = gamesMissedByRoster?.[rosterID];
+        standings[rosterID].gamesMissed = gamesMissedByRoster ? (missed?.total ?? 0) : null;
+        standings[rosterID].gamesMissedPlayers = missed?.players ?? [];
+    }
+
     const response = {
         standingsInfo: standings,
         yearData,
+        version: STANDINGS_VERSION,
     }
 
     standingsStore.update(() => response);

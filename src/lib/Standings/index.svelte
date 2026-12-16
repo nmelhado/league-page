@@ -1,11 +1,14 @@
 <script>
     import { leagueName, round } from '$lib/utils/helper';
     import { getTeamFromTeamManagers, getRosterIDFromManagerID, getTeamFromTeamManagersAndManagerID } from '$lib/utils/helperFunctions/universalFunctions';
-    import { getLeagueRecords, getLeagueTransactions } from '$lib/utils/helper';
+    import { getLeagueRecords, getLeagueTransactions, loadPlayers } from '$lib/utils/helper';
     import DataTable, { Head, Body, Row, Cell } from '@smui/data-table';
     import LinearProgress from '@smui/linear-progress';
     import { onMount } from 'svelte';
     import Standing from './Standing.svelte';
+    import GamesMissedDialog from './GamesMissedDialog.svelte';
+    import TransactionsDialog from './TransactionsDialog.svelte';
+    import SortIcon from './SortIcon.svelte';
 
     export let standingsData, leagueTeamManagersData;
 
@@ -20,7 +23,9 @@
         { name: "Points Against", field: "fptsAgainst" },
         { name: "Points Difference", field: "ptsDiff" },
         { name: "Max Points For", field: "maxFpts" },
-        { name: "Win Streak", field: "streak" }
+        { name: "Win Streak", field: "streak" },
+        { name: "Games Missed", field: "gamesMissed", title: "Regular-season games missed by players who were on IR or ruled Out while on this roster. Bye weeks are not counted." },
+        { name: "Transactions", field: "transactions", title: "Trades and waivers this season" }
     ];
 
     let loading = true;
@@ -32,6 +37,12 @@
         leagueTeamManagers = await leagueTeamManagersData;
         const leagueRecords = await getLeagueRecords(false);
         const leagueTransactions = await getLeagueTransactions(false);
+        try {
+            const loadedPlayers = await loadPlayers();
+            players = loadedPlayers?.players ?? {};
+        } catch (err) {
+            console.error(err);
+        }
 
         leagueData = {
             ...leagueRecords,
@@ -54,6 +65,10 @@
                 { name: "Trades", field: "trades" },
                 { name: "Waivers", field: "waivers" }
             ];
+            allTimeRows = aggregateAllTimeStandings(leagueData);
+            sortField = 'wins';
+            sortDirection = 'desc';
+            applySort();
             loading = false;
             return;
         }
@@ -61,7 +76,15 @@
         const {standingsInfo, yearData} = asyncStandingsData;
         year = yearData;
 
+        const allTransactions = Array.isArray(leagueTransactions?.transactions) ? leagueTransactions.transactions : [];
+        seasonTransactions = allTransactions.filter((transaction) => String(transaction.season) === String(year));
+
         let finalStandings = Object.keys(standingsInfo).map((key) => standingsInfo[key]);
+        for (const standing of finalStandings) {
+            standing.transactions = seasonTransactions.filter((transaction) => (
+                (transaction.rosters || []).some((id) => String(id) === String(standing.rosterID))
+            )).length;
+        }
 
         for(const sortType of sortOrder) {
             if(!finalStandings[0][sortType] && finalStandings[0][sortType] != 0) {
@@ -71,6 +94,12 @@
         }
 
         standings = finalStandings;
+        sortField = 'wins';
+        sortDirection = 'desc';
+        applySort();
+        standings.forEach((standing, index) => {
+            standing.rank = index + 1;
+        });
         loading = false;
     })
 
@@ -120,6 +149,112 @@
         return Object.values(allTimeStandings).sort((a, b) => b.wins - a.wins);
     }
 
+    let missedOpen = false;
+    let missedTeam = null;
+    let missedStanding = null;
+    let transactionsOpen = false;
+    let transactionTeam = null;
+    let transactionRosterID = null;
+    let seasonTransactions = [];
+    let players = {};
+    let allTimeRows = [];
+    let sortField = 'wins';
+    let sortDirection = 'desc';
+
+    const tieBreakers = ['wins', 'ties', 'fpts', 'fptsAgainst', 'maxFpts'];
+
+    function teamName(standing) {
+        if (standing.managerID) {
+            return getTeamFromTeamManagersAndManagerID(leagueTeamManagers, standing.managerID)?.name || '';
+        }
+        return getTeamFromTeamManagers(leagueTeamManagers, standing.rosterID)?.name || '';
+    }
+
+    function sortValue(standing, field) {
+        if (field === 'team') return teamName(standing).toLowerCase();
+        if (field === 'streak') return streakRank(standing.streak);
+        const value = standing[field];
+        if (typeof value === 'number') return value;
+        if (typeof value === 'string') {
+            const numeric = Number(value.replace('%', ''));
+            if (value.trim() !== '' && !Number.isNaN(numeric)) return numeric;
+        }
+        return value ?? '';
+    }
+
+    function streakRank(streak) {
+        if (typeof streak === 'number') return streak;
+        const text = String(streak ?? '');
+        const winLoss = text.match(/(\d+)\s*([WL])|([WL])\s*(\d+)/i);
+        if (!winLoss) {
+            const numeric = Number(text);
+            return Number.isNaN(numeric) ? 0 : numeric;
+        }
+        const count = Number(winLoss[1] || winLoss[4]);
+        const type = (winLoss[2] || winLoss[3] || '').toUpperCase();
+        return type === 'L' ? -count : count;
+    }
+
+    function compareStandings(a, b) {
+        const fields = sortField === 'team'
+            ? ['team', 'wins']
+            : [sortField, ...tieBreakers.filter((field) => field !== sortField)];
+        for (let index = 0; index < fields.length; index++) {
+            const direction = index === 0 ? sortDirection : (fields[index] === 'team' ? 'asc' : 'desc');
+            const left = sortValue(a, fields[index]);
+            const right = sortValue(b, fields[index]);
+            if (left < right) return direction === 'asc' ? -1 : 1;
+            if (left > right) return direction === 'asc' ? 1 : -1;
+        }
+        return 0;
+    }
+
+    function applySort() {
+        if (isAllTime) {
+            if (!allTimeRows?.length) return;
+            allTimeRows = [...allTimeRows].sort(compareStandings);
+            return;
+        }
+        if (!standings?.length) return;
+        standings = [...standings].sort(compareStandings);
+    }
+
+    function setSort(field) {
+        if (sortField === field) {
+            sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+        } else {
+            sortField = field;
+            sortDirection = field === 'team' || field === 'rank' ? 'asc' : 'desc';
+        }
+        applySort();
+    }
+
+    function rosterTransactions(rosterID) {
+        return seasonTransactions.filter((transaction) => (
+            (transaction.rosters || []).some((id) => String(id) === String(rosterID))
+        ));
+    }
+
+    function openGamesMissed(standing) {
+        missedStanding = standing;
+        missedTeam = getTeamFromTeamManagers(leagueTeamManagers, standing.rosterID);
+        missedOpen = true;
+    }
+
+    function closeGamesMissed() {
+        missedOpen = false;
+    }
+
+    function openTransactions(standing) {
+        transactionRosterID = standing.rosterID;
+        transactionTeam = getTeamFromTeamManagers(leagueTeamManagers, standing.rosterID);
+        transactionsOpen = true;
+    }
+
+    function closeTransactions() {
+        transactionsOpen = false;
+    }
+
     let innerWidth;
 </script>
 
@@ -153,17 +288,33 @@
         color: var(--chalk);
     }
 
-    .standingsTable::-webkit-scrollbar { 
-        display: none; 
-    }
-
     .standingsTable {
-        max-width: min(1100px, 100%);
-        overflow-x: scroll;
+        max-width: min(1280px, 100%);
+        overflow-x: auto;
         margin: 0.5em auto 5em;
         padding: 0 1rem;
-        -ms-overflow-style: none;
-        scrollbar-width: none;
+        scrollbar-width: thin;
+        scrollbar-color: var(--copper) var(--field);
+    }
+
+    .standingsTable::-webkit-scrollbar {
+        height: 10px;
+        width: 10px;
+    }
+
+    .standingsTable::-webkit-scrollbar-track {
+        background: var(--field);
+        border-radius: 999px;
+    }
+
+    .standingsTable::-webkit-scrollbar-thumb {
+        background: var(--copper);
+        border: 2px solid var(--field);
+        border-radius: 999px;
+    }
+
+    .standingsTable::-webkit-scrollbar-thumb:hover {
+        background: var(--copper-bright);
     }
 
     :global(.standingsTable .mdc-data-table) {
@@ -185,6 +336,31 @@
         text-align: center;
         color: var(--chalk) !important;
     }
+
+    .sortButton {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.28rem;
+        max-width: 100%;
+        background: none;
+        border: 0;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+    }
+
+    .sortButton.active {
+        color: var(--chalk);
+    }
+
+    .sortLabel {
+        white-space: normal;
+        line-height: 1.2;
+    }
 </style>
 
 <h1>{year ?? ''} {leagueName} Standings</h1>
@@ -199,15 +375,54 @@
 		<DataTable table$aria-label="League Standings">
 			<Head>
 				<Row>
-					<Cell class="center">Team</Cell>
+					{#if !isAllTime}
+						<Cell class="center">
+							<button
+								type="button"
+								class="sortButton"
+								class:active={sortField === 'rank'}
+								title="Place in the standings, using wins and the league tiebreakers"
+								aria-label="Sort by rank"
+								onclick={() => setSort('rank')}
+							>
+								<span class="sortLabel">Rank</span>
+								<SortIcon active={sortField === 'rank'} direction={sortDirection} />
+							</button>
+						</Cell>
+					{/if}
+					<Cell class="center">
+						<button
+							type="button"
+							class="sortButton"
+							class:active={sortField === 'team'}
+							title="Sort by team"
+							aria-label="Sort by team"
+							onclick={() => setSort('team')}
+						>
+							<span class="sortLabel">Team</span>
+							<SortIcon active={sortField === 'team'} direction={sortDirection} />
+						</button>
+					</Cell>
 					{#each columnOrder as column}
-						<Cell class="center wrappable">{column.name}</Cell>
+						<Cell class="center wrappable">
+							<button
+								type="button"
+								class="sortButton"
+								class:active={sortField === column.field}
+								title={column.title || `Sort by ${column.name}`}
+								aria-label={`Sort by ${column.name}`}
+								onclick={() => setSort(column.field)}
+							>
+								<span class="sortLabel">{column.name}</span>
+								<SortIcon active={sortField === column.field} direction={sortDirection} />
+							</button>
+						</Cell>
 					{/each}
 				</Row>
 			</Head>
 			<Body>
 				{#if isAllTime}
-					{#each aggregateAllTimeStandings(leagueData) as standing}
+					{#each allTimeRows as standing}
 						<Standing
 							{columnOrder}
 							{standing}
@@ -224,11 +439,28 @@
 							{leagueTeamManagers}
 							team={getTeamFromTeamManagers(leagueTeamManagers, standing.rosterID)}
 							{isAllTime}
+							onGamesMissed={openGamesMissed}
+							onTransactions={openTransactions}
 						/>
 					{/each}
 				{/if}
 			</Body>
 		</DataTable>
 	</div>
+	<GamesMissedDialog
+		open={missedOpen}
+		team={missedTeam}
+		standing={missedStanding}
+		onClose={closeGamesMissed}
+	/>
+	<TransactionsDialog
+		open={transactionsOpen}
+		team={transactionTeam}
+		rosterID={transactionRosterID}
+		transactions={transactionRosterID == null ? [] : rosterTransactions(transactionRosterID)}
+		{players}
+		{leagueTeamManagers}
+		onClose={closeTransactions}
+	/>
 {/if}
 
