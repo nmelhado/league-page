@@ -11,7 +11,7 @@ const STANDINGS_VERSION = 4;
 
 const fantasyPoints = (whole, fraction) => round((whole ?? 0) + ((fraction ?? 0) / 100));
 
-export const getLeagueStandings = async (fetcher = fetch) => {
+export const getLeagueStandings = async (fetcher = fetch, preloadedGamesMissed = undefined) => {
     const cached = get(standingsStore);
     const cachedSample = cached.standingsInfo && Object.values(cached.standingsInfo)[0];
     if (cached.version === STANDINGS_VERSION && cachedSample && Object.prototype.hasOwnProperty.call(cachedSample, 'gamesMissed')) {
@@ -99,16 +99,20 @@ export const getLeagueStandings = async (fetcher = fetch) => {
     }
 
     let gamesMissedByRoster = null;
-    try {
-        const gamesRes = await fetcher('/api/standingsExtras');
-        if (gamesRes.ok) {
-            const extras = await gamesRes.json();
-            gamesMissedByRoster = extras.gamesMissed;
-        } else {
-            console.error('games missed request failed', gamesRes.status);
+    if (preloadedGamesMissed !== undefined) {
+        gamesMissedByRoster = preloadedGamesMissed;
+    } else {
+        try {
+            const gamesRes = await fetcher('/api/standingsExtras');
+            if (gamesRes.ok) {
+                const extras = await gamesRes.json();
+                gamesMissedByRoster = extras.gamesMissed;
+            } else {
+                console.error('games missed request failed', gamesRes.status);
+            }
+        } catch (err) {
+            console.error(err);
         }
-    } catch (err) {
-        console.error(err);
     }
 
     for (const rosterID in standings) {
