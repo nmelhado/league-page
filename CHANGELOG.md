@@ -4,6 +4,13 @@ All notable changes to **Soup Hat Dynasty** are documented here.
 
 This site is a fork of [League Page](https://github.com/nmelhado/league-page). Version **3.x** is the Soup Hat Dynasty modernization line (branched from upstream **2.5.1**). Upstream template history is preserved below under [League Page (upstream)](#league-page-upstream).
 
+## [3.2.0](https://github.com/pmann8/soup-hat-dynasty/compare/soup-hat-dynasty-v3.1.0...soup-hat-dynasty-v3.2.0) (2026-12-16)
+
+
+### Added
+
+* **standings:** add clinch status indicators and improve responsive table layout ([be307aa](https://github.com/pmann8/soup-hat-dynasty/commit/be307aa71e1d99c19e2882353cc6054986eefc61))
+
 ## [3.1.0](https://github.com/pmann8/soup-hat-dynasty/compare/soup-hat-dynasty-v3.0.1...soup-hat-dynasty-v3.1.0) (2026-12-16)
 
 
