@@ -62,34 +62,17 @@
         color: var(--chalk);
     }
 
-    .clinch {
-        display: inline-block;
-        padding: 0.12rem 0.45rem;
-        border-radius: 999px;
-        font-size: 0.72rem;
-        letter-spacing: 0.02em;
-        line-height: 1.3;
-        white-space: nowrap;
+    .teamName {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.28rem;
     }
 
-    .clinch.first,
-    .clinch.bye {
-        color: #0c1210;
-        background: var(--copper-bright, var(--copper));
-    }
-
-    .clinch.playoff {
-        color: var(--chalk);
-        border: 1px solid var(--sage, #8a9a7b);
-    }
-
-    .clinch.eliminated {
-        color: #e7a2a2;
-    }
-
-    .clinch.worst {
-        color: var(--mist, #a8b5a8);
-        border: 1px solid rgba(168, 181, 168, 0.45);
+    .clinchIcon {
+        display: inline-flex;
+        flex: none;
+        line-height: 0;
     }
 </style>
 
@@ -100,8 +83,23 @@
     <Cell class="teamCol">
         <div class="clickable team" onclick={() => gotoManager({leagueTeamManagers, rosterID: standing.rosterID})}>
             <img alt="team avatar" class="teamAvatar clickable" src="{team.avatar}" />
-            <div>
-                {team.name}
+            <div class="teamName">
+                <span>{team.name}</span>
+                {#if standing.clinch}
+                    <span class="clinchIcon" title={standing.clinchTitle} aria-label={standing.clinchTitle} role="img">
+                        {#if standing.clinch === 'first'}
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#e0a354"/><text x="8" y="11.6" text-anchor="middle" font-size="10" font-family="sans-serif" font-weight="700" fill="#0c1210">1</text></svg>
+                        {:else if standing.clinch === 'bye'}
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#c4843c"/><path d="M8 3.2l1.15 2.5 2.7.3-2 1.85.55 2.65L8 9.2l-2.4 1.3.55-2.65-2-1.85 2.7-.3z" fill="#0c1210"/></svg>
+                        {:else if standing.clinch === 'playoff'}
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="#8a9a7b"/><path d="M4.4 8.2l2.2 2.2 4.9-5" fill="none" stroke="#0c1210" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        {:else if standing.clinch === 'eliminated'}
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="#e7a2a2" stroke-width="1.4"/><path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" fill="none" stroke="#e7a2a2" stroke-width="1.5" stroke-linecap="round"/></svg>
+                        {:else if standing.clinch === 'worst'}
+                            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="#a8b5a8" stroke-width="1.4"/><path d="M8 3.6v6M5.3 7.6L8 11.2l2.7-3.6" fill="none" stroke="#a8b5a8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        {/if}
+                    </span>
+                {/if}
             </div>
         </div>
     </Cell>   
@@ -129,12 +127,6 @@
                 >
                     {standing.transactions}
                 </button>
-            {:else if column.field === 'clinchOrder'}
-                {#if standing.clinchLabel}
-                    <span class="clinch {standing.clinch}" title={standing.clinchTitle}>{standing.clinchLabel}</span>
-                {:else}
-                    —
-                {/if}
             {:else if pointFields.includes(column.field)}
                 {formatPoints(standing[column.field])}
             {:else}

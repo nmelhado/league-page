@@ -16,7 +16,6 @@
     // Edit this to match your leagues settings
     const sortOrder = ["maxFpts", "fptsAgainst", "fpts", "ties", "wins"];
     let columnOrder = [
-        { name: "Status", field: "clinchOrder", title: "Clinched first overall, a bye, a playoff spot, the worst record, or eliminated" },
         { name: "Wins", field: "wins" },
         { name: "Ties", field: "ties" },
         { name: "Loses", field: "losses" },
@@ -231,7 +230,7 @@
             sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
         } else {
             sortField = field;
-            sortDirection = field === 'team' || field === 'rank' || field === 'clinchOrder' ? 'asc' : 'desc';
+            sortDirection = field === 'team' || field === 'rank' ? 'asc' : 'desc';
         }
         applySort();
     }
@@ -404,9 +403,6 @@
         width: 9rem;
     }
 
-    :global(.standingsTable .statusCol) {
-        width: 6.9rem;
-    }
 
     :global(.standingsTable .mdc-data-table) {
 	    display: block;
@@ -505,7 +501,7 @@
 						</button>
 					</Cell>
 					{#each columnOrder as column}
-						<Cell class="center wrappable {column.field === 'clinchOrder' ? 'statusCol' : ''}">
+						<Cell class="center wrappable">
 							<button
 								type="button"
 								class="sortButton"
