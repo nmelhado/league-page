@@ -18,6 +18,35 @@
 	.content {
 		flex: 1 0 auto;
 	}
+
+	:global(html),
+	:global(dialog) {
+		scrollbar-width: thin;
+		scrollbar-color: var(--copper) var(--field);
+	}
+
+	:global(html::-webkit-scrollbar),
+	:global(dialog::-webkit-scrollbar) {
+		width: 10px;
+		height: 10px;
+	}
+
+	:global(html::-webkit-scrollbar-track),
+	:global(dialog::-webkit-scrollbar-track) {
+		background: var(--field);
+	}
+
+	:global(html::-webkit-scrollbar-thumb),
+	:global(dialog::-webkit-scrollbar-thumb) {
+		background: var(--copper);
+		border: 2px solid var(--field);
+		border-radius: 999px;
+	}
+
+	:global(html::-webkit-scrollbar-thumb:hover),
+	:global(dialog::-webkit-scrollbar-thumb:hover) {
+		background: var(--copper-bright);
+	}
 </style>
 
 <main>

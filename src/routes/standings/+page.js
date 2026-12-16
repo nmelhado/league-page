@@ -1,8 +1,8 @@
 import { getLeagueStandings, getLeagueTeamManagers } from '$lib/utils/helper';
 
-export async function load() {
+export async function load({ fetch }) {
 
-    const standingsData = getLeagueStandings();
+    const standingsData = getLeagueStandings(fetch);
     const leagueTeamManagersData = getLeagueTeamManagers();
 
     return {
